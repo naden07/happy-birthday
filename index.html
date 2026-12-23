@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A birthday surprise for you</title>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@500;700&display=swap" rel="stylesheet">
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:#050307; color:#fff0c4; font-family:ui-monospace,Consolas,monospace; overflow:hidden; text-align:center; }
+canvas { display:block; width:100vw; height:100vh; height:100dvh; cursor:pointer; touch-action:manipulation; }
+h1, #hint { position:fixed; left:0; right:0; padding:0 16px; pointer-events:none; text-shadow:0 0 12px #ff8a5c; }
+h1 { top:56px; font-size:clamp(1.1rem,5vw,2rem); }
+#hint { bottom:18px; font-size:.95rem; }
+[hidden] { display:none !important; }
+button { font:inherit; cursor:pointer; border:0; border-radius:8px; padding:9px 16px; background:#d9364a; color:#fff; }
+#editBtn { position:fixed; top:10px; right:10px; }
+#panel { position:fixed; right:10px; bottom:10px; width:min(300px,calc(100vw - 20px)); max-height:55vh; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:10px; background:#fff; color:#2a1020; text-align:left; }
+#panel input, #panel textarea { display:block; width:100%; font:inherit; padding:6px; }
+#panel input[type=color] { height:36px; }
+#card { position:fixed; left:50%; top:50%; width:min(300px,78vw); height:min(430px,70vh); translate:-50% -50%; transform-style:preserve-3d; font-family:'Dancing Script',cursive; cursor:pointer; opacity:0; visibility:hidden; animation:float 4s ease-in-out infinite alternate; transition:opacity .8s, visibility .8s, translate 1.2s; }
+#card.show { opacity:1; visibility:visible; transition-delay:1s,1s,0s; }
+@keyframes float { from { transform:perspective(1400px) rotateY(-7deg) translateY(-5px) } to { transform:perspective(1400px) rotateY(7deg) translateY(5px) } }
+.paper, .cover, .front, .back { position:absolute; inset:0; border-radius:6px 16px 16px 6px; }
+.paper { overflow:auto; padding:30px 26px; text-align:left; font-size:1.25rem; line-height:1.6; color:#561433; background:radial-gradient(circle,#fffaf0,#f3ddc0); border:2px solid #b98a3c; outline:1px solid #b98a3c; outline-offset:-10px; box-shadow:0 25px 60px #000c,0 0 40px #ffb86b55; }
+.paper p { margin-bottom:12px; overflow-wrap:anywhere; }
+#text { white-space:pre-wrap; }
+#sign { text-align:right; font-weight:700; }
+.cover { transform-origin:left; transform-style:preserve-3d; transition:transform 1.6s cubic-bezier(.6,0,.25,1); }
+.front, .back { backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+.front { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px; font-size:1.3rem; color:#ffe29a; transform:translateZ(2px); border:2px solid #e8bd6a; outline:1px solid #e8bd6a; outline-offset:-12px; background:linear-gradient(115deg,transparent 40%,#fff3 50%,transparent 60%) 0 0 / 300% 100%, radial-gradient(circle at 30% 20%,#a82255,#36051d); animation:shine 3.5s linear infinite; }
+@keyframes shine { from { background-position:100% 0,0 0 } to { background-position:0 0,0 0 } }
+.front b { font-size:2.7rem; line-height:1.1; overflow-wrap:anywhere; }
+.seal { width:86px; height:86px; display:grid; place-items:center; border-radius:50%; font-size:2.6rem; color:#8c1340; background:radial-gradient(circle at 35% 30%,#ffe7a8,#c8902f); box-shadow:0 0 26px #ffc46b99; animation:beat 1s ease-in-out infinite alternate; }
+@keyframes beat { to { scale:1.1 } }
+.back { background:#efd6b6; transform:rotateY(180deg) translateZ(1px); }
+.open .cover { transform:rotateY(-165deg); }
+@media (min-width:760px) { #card.open { translate:0 -50% } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Birthday greeting. Press Enter to continue."></canvas>
+<h1 id="title"></h1>
+<p id="hint"></p>
+<div id="card" role="button" tabindex="0" aria-label="Open the card">
+  <div class="paper"><p id="dear"></p><p id="text"></p><p id="sign"></p></div>
+  <div class="cover">
+    <div class="front"><span>Happy birthday</span><b id="cname"></b><div class="seal">♥</div><span>tap to open</span></div>
+    <div class="back"></div>
+  </div>
+</div>
+<button id="editBtn">Customize</button>
+<div id="panel" hidden>
+  <label>Her name<input id="name" maxlength="30"></label>
+  <label>Your message<textarea id="msg" rows="4" maxlength="500"></textarea></label>
+  <label>Signed by<input id="from" maxlength="30"></label>
+  <label>Cake color<input id="color" type="color"></label>
+  <button id="copy">Copy her link</button>
+</div>
+<script>
+// EDIT YOUR DEFAULT TEXT HERE
+const DEFAULTS = {
+  name: 'My Love',
+  msg: 'Happy birthday! Every day with you is my favorite, but today the world gets to celebrate you too.\n\nI hope your wish comes true. Mine already did.',
+  from: 'Yours always',
+  color: '#e8486f'
+};
+const $ = id => document.getElementById(id);
+const shared = location.hash.length > 1;
+const data = { ...DEFAULTS };
+try { Object.assign(data, JSON.parse(shared ? decodeURIComponent(location.hash.slice(1)) : localStorage.getItem('bday') || '{}')); } catch (e) {}
+$('editBtn').hidden = shared;
+
+const canvas = $('c'), g = canvas.getContext('2d');
+const rnd = (a, b) => a + Math.random() * (b - a);
+const now = () => performance.now() / 1000;
+let S = 1;
+function fit() {
+  const d = devicePixelRatio || 1;
+  canvas.width = innerWidth * d; canvas.height = innerHeight * d;
+  S = Math.min(innerWidth / 360, innerHeight / 600);
+}
+addEventListener('resize', fit); fit();
+
+// SCENE 1: a cake spelled out in "I love you"
+const LOVE = Array.from('I love you ♥ Te amo ♥ Je t’aime ♥ 사랑해 ♥ 愛してる ♥ 我爱你 ♥ Ti amo ♥ Σ’ αγαπώ ♥ Gihigugma tika ♥ Ay-ayatenka ♥ Ich liebe dich ♥ Mahal kita ♥ Volim te ♥ Aloha wau ia oe ♥ Szeretlek ♥ Kocham cię ♥ Jeg elsker dig ♥ Te iubesc ♥');
+function cake() {
+  const pts = [];
+  const add = (x, y, z, t, c, more) => pts.push({ x, y, z, t, c, ...more });
+  let i = 0;
+  for (const [r, top, bottom, color, inner] of [[62, -60, -8, '#ffd98a', 8], [94, -4, 56, '#ff9ec4', 66], [126, 60, 126, data.color, 98]]) {
+    for (let y = top + 6, row = 0; y < bottom; y += 11, row++)
+      for (let a = 0; a < 6.28;) {
+        const t = LOVE[i++ % LOVE.length];
+        if (t !== ' ') add(r * Math.sin(a), y, r * Math.cos(a), t, row % 2 ? '#fff0c4' : color, { n: a });
+        a += (t.codePointAt(0) > 0x2e7f ? 10 : 6) / r;
+      }
+    for (let q = r; q > inner; q -= 12)
+      for (let a = 0; a < 6.28; a += 9 / q) add(q * Math.sin(a), top - 1, q * Math.cos(a), q === r ? '=' : '·', q === r ? color : '#fff0c4');
+  }
+  for (let a = 0; a < 6.28; a += .05) add(142 * Math.sin(a), 130, 142 * Math.cos(a), '=', '#c99a4a');
+  for (let y = -62; y > -106; y -= 8) for (const x of [-3, 3]) add(x, y, 0, '|', '#fff', { still: 1 });
+  for (let v = -1; v <= 1.3; v += .25) for (let u = -1.2; u <= 1.2; u += .3)
+    if ((u * u + v * v - 1) ** 3 - u * u * v ** 3 < 0) add(u * 12, -122 - v * 12, 0, '@', '#ffb02e', { still: 1, flame: 1 });
+  return pts;
+}
+
+// SCENE 2: a living bouquet. h = which stem it sways with, u = how far up that stem
+function bouquet() {
+  const pts = [];
+  const add = (x, y, t, c, more) => pts.push({ x, y, z: 0, t, c, ...more });
+  const heads = [[0, -150], [-82, -102], [82, -100], [0, -68], [-60, -24], [60, -22], [-122, -74], [122, -74]];
+  const dot = (h, lx, ly, t, c) => add(heads[h][0], heads[h][1], t, c, { h, u: 1, lx, ly, z: 14 - Math.hypot(lx, ly) * .3 });
+  const petals = (h, n, len, wide, curl, colors, t, turn = 0) => {
+    for (let i = 0; i < n; i++)
+      for (let u = .18; u <= 1; u += 5 / len) {
+        const a = i / n * 6.283 + turn + curl * u * u, w = Math.sin(Math.PI * Math.min(u, .93)) * wide;
+        for (let v = -w; v <= w; v += 4.5)
+          dot(h, Math.cos(a) * u * len - Math.sin(a) * v, Math.sin(a) * u * len + Math.cos(a) * v, t, colors[u > .7 ? 1 : 0]);
+      }
+  };
+  const seeds = (h, n, c) => { for (let i = 0; i < n; i++) dot(h, Math.cos(i * 2.4) * Math.sqrt(i) * 2.4, Math.sin(i * 2.4) * Math.sqrt(i) * 2.4, '@', c); };
+
+  heads.forEach(([x, y], h) => {   // curved stems and leaves
+    for (let j = 0; j <= 22; j++) {
+      const u = j / 22, v = 1 - u;
+      const px = 2 * u * v * x * .1 + u * u * x, py = v * v * 80 + 2 * u * v * (y + 70) + u * u * y;
+      add(px, py, '|', '#5fae5c', { h, u });
+      if (j === 11 && h < 6)
+        for (let k = 0; k <= 1; k += .12) for (let w = -Math.sin(k * 3.14) * 8; w <= Math.sin(k * 3.14) * 8; w += 4)
+          add(px + (h % 2 ? -1 : 1) * k * 30, py - k * 16 + w, '%', '#3f8f4c', { h, u });
+    }
+  });
+  petals(0, 13, 44, 6, .15, ['#ffffff', '#ffd6e7'], '=');   seeds(0, 40, '#ffab2e');   // daisy
+  petals(1, 16, 42, 6, .1, ['#ffb000', '#ffe066'], '•');    seeds(1, 60, '#a5621f');   // sunflower
+  petals(2, 6, 40, 15, .9, ['#d81b55', '#ff7a95'], '&');    petals(2, 5, 26, 10, 1.3, ['#a8123f', '#e0457a'], '&', .6); seeds(2, 24, '#ff9db5');   // rose
+  for (const lean of [-.6, .6, 0]) for (let u = 0; u <= 1; u += .11) {                  // tulip
+    const w = Math.sin(Math.PI * u * .9 + .1) * 11;
+    for (let v = -w; v <= w; v += 4.5) dot(3, Math.sin(lean) * u * 40 + v, 18 - u * 40, '#', lean ? '#9b5de5' : '#c9a6ff');
+  }
+  petals(4, 6, 40, 9, .45, ['#ff8fbd', '#ffe0ee'], '*');    seeds(4, 9, '#ffc21a');    // lily
+  petals(5, 15, 33, 3, -.35, ['#5ab8ff', '#c6e9ff'], '+');  seeds(5, 18, '#fff0c4');   // aster
+  for (const h of [6, 7]) for (let k = 0; k < 18; k++) dot(h, k % 2 ? 4 : -4, k * 5 - 10, '*', k % 3 ? '#a99bf5' : '#d3c8ff');
+
+  for (let y = 10; y <= 154; y += 8) {
+    const half = 92 - (y - 10) * .5;
+    for (let x = -half; x <= half; x += 7)
+      if (y >= 10 + (1 - Math.abs(x) / half) * 30) add(x, y, '=', y > 76 && y < 96 ? '#d9364a' : '#f1dcc4', { z: 20 });
+  }
+  for (let a = 0; a < 6.28; a += .2) for (const side of [-1, 1]) add(side * (18 + 18 * Math.cos(a)), 86 + 10 * Math.sin(a), '@', '#ff4d6d', { z: 26 });
+  for (let k = 0; k <= 30; k++) for (const side of [-1, 1]) add(side * k, 160 + k, '/', '#5fae5c');
+  return pts;
+}
+
+// SCENE 3: a glowing heart behind the card
+function halo() {
+  const pts = [];
+  for (const [size, gap, c, t] of [[10.4, .03, '#ff5c7a', '♥'], [11.2, .045, '#ffd98a', '*'], [12, .06, '#ff9ec4', '·']])
+    for (let a = 0; a < 6.28; a += gap) pts.push({ z: 0, t, c,
+      x: 16 * Math.sin(a) ** 3 * size + rnd(-4, 4),
+      y: -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * size - 25 + rnd(-4, 4) });
+  return pts;
+}
+
+const scenes = [cake(), bouquet(), halo()];
+const wild = Array.from({ length: 997 }, () => [rnd(-150, 150), rnd(-200, 200)]);
+const stars = Array.from({ length: 120 }, () => [rnd(-700, 700), rnd(-350, 350), rnd(0, 6)]);
+let cur = 0, start = now(), out = 0, sparks = [];
+let from = Array.from({ length: 1800 }, () => ({ x: rnd(-250, 250), y: rnd(-350, 350), t: '·', c: '#fff', a: .6 }));
+
+function project(p, i, t) {
+  let { x, y, z, c } = p, a = 1;
+  const rot = p.still ? 0 : cur === 0 ? t * .45 : cur === 1 ? Math.sin(t * .6) * .18 : 0;
+  const tilt = cur === 0 ? .32 : 0;
+  if (p.n !== undefined) { const f = Math.cos(p.n + rot); a = f <= 0 ? 0 : .3 + .7 * f; }
+  if (p.flame) {
+    if (out) { y -= (t - out) * 45; a = Math.max(0, 1 - (t - out) / 1.6); c = '#bbb'; }
+    else x += Math.sin(t * 9 + i) * 1.2;
+  }
+  if (p.h !== undefined) {   // wind: stems bend, heads bloom, turn and flutter
+    x += (Math.sin(t * 1.25 + p.h * 1.9) * 9 + Math.sin(t * .5) * 5) * p.u * p.u;
+    y += Math.cos(t * 1.6 + p.h) * 4 * p.u * p.u;
+    if (p.lx !== undefined) {
+      const b = Math.max(0, Math.min(1, (t - start - 1.5 - p.h * .18) / 1.6));
+      const size = (.25 + .75 * (1 - (1 - b) ** 3)) * (1 + .05 * Math.sin(t * 2 + p.h));
+      const turn = Math.sin(t * .9 + p.h * 2) * .22, cs = Math.cos(turn), sn = Math.sin(turn);
+      const flutter = Math.sin(t * 3.5 + p.lx * .15 + p.h) * Math.hypot(p.lx, p.ly) * .035;
+      x += (p.lx * cs - p.ly * sn) * size + flutter;
+      y += (p.lx * sn + p.ly * cs) * size + flutter * .5;
+    }
+  }
+  if (cur === 2) { const beat = 1 + .025 * Math.sin(t * 3); x *= beat; y *= beat; }
+  const x1 = x * Math.cos(rot) + z * Math.sin(rot), z1 = z * Math.cos(rot) - x * Math.sin(rot);
+  const k = 700 / (700 - z1 * Math.cos(tilt) + y * Math.sin(tilt));
+  return { x: x1 * k, y: (y * Math.cos(tilt) + z1 * Math.sin(tilt)) * k, t: p.t, c, a };
+}
+
+function write(text, y, size, color, max = 260) {
+  g.font = `bold ${size}px ui-monospace,monospace`;
+  g.fillStyle = color;
+  g.fillText(text, 0, y, max);
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const t = now(), d = devicePixelRatio || 1;
+  const k = Math.min(1, (t - start) / 2.2), e = k * k * (3 - 2 * k), burst = Math.sin(Math.PI * e);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  g.setTransform(d * S, 0, 0, d * S, canvas.width / 2, canvas.height / 2);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 9px ui-monospace,monospace';
+  g.fillStyle = '#fff';
+  for (const [x, y, ph] of stars) { g.globalAlpha = .3 + .3 * Math.sin(t * 2 + ph); g.fillText('.', x, y); }
+
+  const to = scenes[cur], n = k < 1 ? Math.max(from.length, to.length) : to.length;
+  for (let i = 0; i < n; i++) {
+    let q = project(to[i % to.length], i, t);
+    if (i >= to.length) q.a = 0;
+    if (k < 1) {
+      const f = from[i % from.length], w = wild[i % 997], half = e < .5;
+      q = { x: f.x + (q.x - f.x) * e + w[0] * burst, y: f.y + (q.y - f.y) * e + w[1] * burst,
+        t: half ? f.t : q.t, c: half ? f.c : q.c, a: (i < from.length ? f.a : 0) * (1 - e) + q.a * e + burst * .3 };
+    }
+    if (cur === 0 && Math.abs(q.x) < 92 && Math.abs(q.y - 60) < 20) q.a *= 1 - .95 * e;   // hollow for Mahal Kita
+    if (q.a <= 0) continue;
+    g.globalAlpha = Math.min(1, q.a); g.fillStyle = q.c; g.fillText(q.t, q.x, q.y);
+  }
+
+  sparks = sparks.filter(p => p.life > 0);
+  for (const p of sparks) {
+    p.x += p.vx; p.y += p.vy; p.vy += .03; p.vx *= .98; p.life -= .012;
+    g.globalAlpha = Math.max(0, p.life); g.fillStyle = p.c; g.fillText('*', p.x, p.y);
+  }
+
+  if (cur === 0) {   // Mahal Kita, lit from inside the cake
+    g.globalAlpha = Math.max(0, e * 2 - 1);
+    g.save(); g.translate(0, 60); g.scale(1, .28);
+    const glow = g.createRadialGradient(0, 0, 0, 0, 0, 100);
+    glow.addColorStop(0, 'rgba(255,90,90,.55)'); glow.addColorStop(1, 'rgba(255,90,90,0)');
+    g.fillStyle = glow; g.fillRect(-100, -100, 200, 200); g.restore();
+    g.shadowColor = '#ff8a3c'; g.shadowBlur = 14 + 7 * Math.sin(t * 4);
+    write('Mahal Kita ♥', 60, 23, '#ffe29a', 180);
+    g.shadowBlur = 0;
+  }
+  if (cur === 1) for (let i = 0; i < 18; i++) {   // drifting petals
+    g.globalAlpha = .6 * e; g.font = '12px serif'; g.fillStyle = i % 2 ? '#ff9ec4' : '#ffd98a';
+    g.fillText('❀', (i * 71) % 340 - 170 + Math.sin(t + i) * 22, (t * (18 + i % 5 * 7) + i * 97) % 600 - 300);
+  }
+  g.globalAlpha = 1;
+}
+
+function label() {
+  $('title').textContent = [`Happy birthday, ${data.name}!`, `Flowers for you, ${data.name}`, '', ''][cur];
+  $('hint').textContent = $('card').classList.contains('open') ? '' : ['Make a wish, then click the candle.', 'Click the bouquet to open your card.', 'Click the card to open it.', ''][cur];
+}
+function go(scene) {
+  const t = now();
+  from = scenes[cur].map((p, i) => project(p, i, t));
+  cur = scene; start = t; label();
+  $('card').classList.toggle('show', scene === 2);
+}
+function fireworks(count) {
+  for (let j = 0; j < count; j++) setTimeout(() => {
+    const x = rnd(-140, 140), y = rnd(-230, -60), c = `hsl(${rnd(0, 360)},100%,68%)`;
+    for (let i = 0; i < 50; i++) {
+      const a = rnd(0, 6.28), v = rnd(.5, 3.5);
+      sparks.push({ x, y, c, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1 });
+    }
+  }, j * 300);
+}
+
+// Order: cake -> bouquet -> card
+function next(x, y) {
+  if (now() - start < 1.5) return;
+  if (cur === 0 && !out) {
+    if (x !== undefined && Math.hypot(x, y + 95) > 70) return;   // must hit the candle
+    out = now(); $('hint').textContent = 'Your wish is on its way…';
+    fireworks(7);
+    setTimeout(() => { if (cur === 0) go(1); }, 3200);
+  } else if (cur === 1) go(2);
+  else if (cur === 2) openCard();
+}
+canvas.onclick = e => next((e.clientX - innerWidth / 2) / S, (e.clientY - innerHeight / 2) / S);
+addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === document.body) next(); });
+
+$('editBtn').onclick = () => {
+  $('panel').hidden = !$('panel').hidden;
+  if (!$('panel').hidden) { if (cur !== 2) go(2); openCard(true); }
+};
+['name', 'msg', 'from', 'color'].forEach(key => {
+  $(key).value = data[key];
+  $(key).oninput = () => {
+    data[key] = $(key).value;
+    clearInterval(typing); fillCard();
+    if (key === 'color') scenes[0] = cake();
+    label();
+    try { localStorage.setItem('bday', JSON.stringify(data)); } catch (e) {}
+  };
+});
+$('copy').onclick = async () => {
+  const link = location.href.split('#')[0] + '#' + encodeURIComponent(JSON.stringify(data));
+  try {
+    await navigator.clipboard.writeText(link);
+    $('copy').textContent = 'Link copied';
+    setTimeout(() => $('copy').textContent = 'Copy her link', 2000);
+  } catch (e) { prompt('Copy this link:', link); }
+};
+
+const card = $('card');
+let typing;
+function fillCard(count = Infinity) {
+  $('cname').textContent = data.name;
+  $('dear').textContent = `Dear ${data.name},`;
+  $('text').textContent = data.msg.slice(0, count);
+  $('sign').textContent = data.from;
+}
+function openCard(instant) {
+  if (card.classList.contains('open')) return;
+  card.classList.add('open'); label();
+  if (instant) return fillCard();
+  fireworks(4);
+  let n = -25;   // wait for the cover to swing open
+  fillCard(0);
+  typing = setInterval(() => { fillCard(Math.max(0, ++n)); if (n >= data.msg.length) clearInterval(typing); }, 40);
+}
+card.onclick = () => openCard();
+card.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') openCard(); };
+
+fillCard();
+label();
+frame();
+</script>
+</body>
+</html>
